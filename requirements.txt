@@ -1,0 +1,8 @@
+# 核心运行仅依赖 Python 标准库，无需第三方包
+
+# 可选 Web 接口：
+fastapi
+uvicorn
+
+# 测试：
+pytest

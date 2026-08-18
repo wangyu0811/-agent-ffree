@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>资源回收 Agent 系统</title>
+<style>
+  :root {
+    --bg: #f1f5f9; --card: #ffffff; --line: #e2e8f0;
+    --ink: #0f172a; --muted: #64748b;
+    --accent: #059669; --accent-2: #047857; --warn: #d97706; --danger: #dc2626;
+    --radius: 12px; --shadow: 0 1px 3px rgba(15,23,42,.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink); min-height: 100vh;
+  }
+  header {
+    background: linear-gradient(135deg, #065f46, #059669);
+    color: #fff; padding: 14px 20px;
+    display: flex; align-items: center; justify-content: space-between;
+    box-shadow: var(--shadow);
+  }
+  .brand { font-size: 18px; font-weight: 700; letter-spacing: .5px; }
+  .llm-badge {
+    font-size: 12px; background: rgba(255,255,255,.18);
+    padding: 4px 10px; border-radius: 999px;
+  }
+  .tabs {
+    display: flex; gap: 4px; padding: 10px 16px 0; max-width: 1080px; margin: 0 auto;
+  }
+  .tab {
+    border: none; background: transparent; padding: 9px 18px; font-size: 14px;
+    color: var(--muted); border-radius: 10px 10px 0 0; cursor: pointer;
+    border-bottom: 2px solid transparent; font-family: inherit;
+  }
+  .tab.active { background: var(--card); color: var(--accent-2); font-weight: 600;
+    border-bottom-color: var(--accent); }
+  main { max-width: 1080px; margin: 0 auto; padding: 0 16px 24px; }
+  .panel { display: none; background: var(--card); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: 16px; margin-top: 4px; }
+  .panel.active { display: block; }
+
+  /* 对话 */
+  .chat-box { height: 420px; overflow-y: auto; padding: 8px 4px;
+    display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 78%; padding: 9px 13px; border-radius: 12px; font-size: 14px;
+    line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: #fff;
+    border-bottom-right-radius: 3px; }
+  .msg.agent { align-self: flex-start; background: #f8fafc; border: 1px solid var(--line);
+    border-bottom-left-radius: 3px; }
+  .msg.action { align-self: flex-start; background: #fffbeb; color: #92400e;
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px;
+    border: 1px solid #fde68a; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
+  .chip { border: 1px solid var(--line); background: #fff; color: var(--muted);
+    font-size: 12px; padding: 5px 10px; border-radius: 999px; cursor: pointer;
+    font-family: inherit; }
+  .chip:hover { border-color: var(--accent); color: var(--accent-2); }
+  .input-row { display: flex; gap: 8px; }
+  #chatInput { flex: 1; padding: 10px 12px; border: 1px solid var(--line);
+    border-radius: 10px; font-size: 14px; font-family: inherit; outline: none; }
+  #chatInput:focus { border-color: var(--accent); }
+  .btn { background: var(--accent); color: #fff; border: none; padding: 10px 20px;
+    border-radius: 10px; font-size: 14px; cursor: pointer; font-family: inherit; }
+  .btn:hover { background: var(--accent-2); }
+  .btn.ghost { background: #fff; color: var(--accent-2); border: 1px solid var(--accent); }
+  .btn.small { padding: 6px 12px; font-size: 12px; }
+
+  /* 表格 */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line);
+    white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; background: #f8fafc; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+  .b-green { background: #d1fae5; color: #065f46; }
+  .b-red { background: #fee2e2; color: #991b1b; }
+  .b-amber { background: #fef3c7; color: #92400e; }
+  .b-gray { background: #f1f5f9; color: #475569; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 24px; text-align: center; }
+
+  /* 回收机 */
+  .machines { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px; }
+  .m-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .m-card h4 { font-size: 15px; margin-bottom: 4px; }
+  .m-card p { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .session-panel { margin-top: 14px; border: 1px dashed var(--line); border-radius: var(--radius);
+    padding: 12px; display: none; }
+  .session-panel h4 { font-size: 14px; margin-bottom: 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .row select, .row input { padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 8px; font-size: 13px; font-family: inherit; }
+  .machine-log { margin-top: 10px; font-size: 13px; color: var(--ink);
+    background: #f8fafc; border-radius: 8px; padding: 10px; line-height: 1.7; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">♻️ 资源回收 Agent 系统</div>
+  <div class="llm-badge" id="llmBadge">NLU 引擎：加载中…</div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="chat">对话</button>
+  <button class="tab" data-tab="orders">订单</button>
+  <button class="tab" data-tab="tickets">工单</button>
+  <button class="tab" data-tab="risk">风控事件</button>
+  <button class="tab" data-tab="machine">回收机 IoT</button>
+</nav>
+
+<main>
+  <!-- 对话 -->
+  <section id="tab-chat" class="panel active">
+    <div class="chat-box" id="chatBox"></div>
+    <div class="chips">
+      <button class="chip" data-t="我这边有3吨废铜要卖，能上门收吗">示例：下单回收</button>
+      <button class="chip" data-t="废铜今天的价格是多少">示例：查价格</button>
+      <button class="chip" data-t="上次卖的废铜重量不对，好像少算了">示例：售后投诉</button>
+      <button class="chip" data-t="回收机怎么用？">示例：回收机问答</button>
+      <button class="chip" data-t="结算周期怎么算">示例：结算规则</button>
+    </div>
+    <div class="input-row">
+      <input id="chatInput" placeholder="输入消息，回车发送…" autocomplete="off">
+      <button class="btn" id="sendBtn">发送</button>
+    </div>
+  </section>
+
+  <!-- 订单 -->
+  <section id="tab-orders" class="panel">
+    <div class="toolbar"><strong>订单列表</strong>
+      <button class="btn ghost small" onclick="loadOrders()">刷新</button></div>
+    <div class="table-wrap"><table id="ordersTable"></table></div>
+  </section>
+
+  <!-- 工单 -->
+  <section id="tab-tickets" class="panel">
+    <div class="toolbar"><strong>售后工单</strong>
+      <button class="btn ghost small" onclick="loadTickets()">刷新</button></div>
+    <div class="table-wrap"><table id="ticketsTable"></table></div>
+  </section>
+
+  <!-- 风控 -->
+  <section id="tab-risk" class="panel">
+    <div class="toolbar"><strong>合规风控事件（静默留证）</strong>
+      <button class="btn ghost small" onclick="loadRisk()">刷新</button></div>
+    <div class="table-wrap"><table id="riskTable"></table></div>
+  </section>
+
+  <!-- 回收机 -->
+  <section id="tab-machine" class="panel">
+    <div class="toolbar"><strong>便民回收机（扫码-投递-称重-结算）</strong>
+      <button class="btn ghost small" onclick="loadMachines()">刷新</button></div>
+    <div class="machines" id="machineList"></div>
+    <div class="session-panel" id="sessionPanel">
+      <h4>当前投递会话 <span id="sessionId" style="color:var(--accent-2)"></span></h4>
+      <div class="row">
+        <select id="catSelect">
+          <option value="PAPER">废纸（0.8 元/kg）</option>
+          <option value="PLASTIC">塑料瓶（1.2 元/kg）</option>
+          <option value="GLASS">玻璃瓶（0.15 元/kg）</option>
+          <option value="METAL">金属罐（7.0 元/kg）</option>
+          <option value="TEXTILE">旧衣物（0.6 元/kg）</option>
+        </select>
+        <input id="weightInput" type="number" min="0.1" step="0.1" value="1.0" style="width:110px">
+        <button class="btn small" onclick="machineDeposit()">投递（自动称重）</button>
+        <button class="btn small" style="background:var(--warn)" onclick="machineSettle()">结算</button>
+      </div>
+      <div class="machine-log" id="machineLog">请先选择上方回收机并点击“扫码”。</div>
+    </div>
+    <p class="note">演示数据与正式库共用；回收机为 IoT 模拟终端，称重为传感器模拟读数。</p>
+  </section>
+</main>
+
+<script>
+const USER = localStorage.getItem('rc_user') || 'web_user';
+localStorage.setItem('rc_user', USER);
+let currentSession = null;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path, opts) {
+  let r;
+  try {
+    r = await fetch(path, opts || {});
+  } catch (e) {
+    throw new Error('无法连接后端服务');
+  }
+  if (!r.ok) throw new Error('后端返回错误 HTTP ' + r.status);
+  return r.json();
+}
+
+function errText(e) {
+  return '⚠️ ' + (e && e.message ? e.message : '请求失败') +
+    '。请确认已运行「启动-Web界面.bat」（或 python -m recycling_agent.web_server），' +
+    '并通过 http://127.0.0.1:8001 访问本页面，不要直接双击 index.html 文件。';
+}
+
+/* ---------- 选项卡 ---------- */
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  document.getElementById('tab-' + t.dataset.tab).classList.add('active');
+  if (t.dataset.tab === 'orders') loadOrders();
+  if (t.dataset.tab === 'tickets') loadTickets();
+  if (t.dataset.tab === 'risk') loadRisk();
+  if (t.dataset.tab === 'machine') loadMachines();
+}));
+
+/* ---------- 引擎状态 ---------- */
+(async () => {
+  try {
+    const s = await api('/api/stats');
+    document.getElementById('llmBadge').textContent =
+      s.llm ? `LLM 意图识别已启用（${s.llm_info.model}）` : 'NLU 规则引擎（未配置 LLM）';
+  } catch (e) {
+    document.getElementById('llmBadge').textContent = '⚠️ 未连接后端服务';
+    document.getElementById('llmBadge').style.background = 'rgba(220,38,38,.3)';
+  }
+})();
+
+/* ---------- 对话 ---------- */
+const chatBox = document.getElementById('chatBox');
+function addMsg(kind, html) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + kind;
+  d.innerHTML = html;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+addMsg('agent', '您好，我是资源回收智能助手。可以帮你下单回收、查行情、处理售后，或了解合规要求。试试下面的示例，或直接输入消息。');
+
+async function sendChat(text) {
+  if (!text.trim()) return;
+  addMsg('user', esc(text));
+  try {
+    const res = await api('/api/messages', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: USER, text, channel: 'web' }) });
+    (res.replies || []).forEach(x => addMsg('agent', esc(x).replace(/\n/g, '<br>')));
+    (res.actions || []).forEach(a => addMsg('action', esc(JSON.stringify(a))));
+  } catch (e) {
+    addMsg('action', esc(errText(e)));
+  }
+}
+document.getElementById('sendBtn').addEventListener('click', () => {
+  const i = document.getElementById('chatInput');
+  sendChat(i.value); i.value = '';
+});
+document.getElementById('chatInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { const i = e.target; sendChat(i.value); i.value = ''; }
+});
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => sendChat(c.dataset.t)));
+
+/* ---------- 表格渲染 ---------- */
+function table(rows, cols) {
+  if (!rows || !rows.length) return '<div class="empty">暂无数据</div>';
+  return '<thead><tr>' + cols.map(c => `<th>${c[0]}</th>`).join('') + '</tr></thead><tbody>' +
+    rows.map(r => '<tr>' + cols.map(c => `<td>${c[1](r)}</td>`).join('') + '</tr>').join('') +
+    '</tbody>';
+}
+const badge = (v, m) => `<span class="badge ${m}">${esc(v)}</span>`;
+
+async function loadOrders() {
+  try {
+    const rows = await api('/api/orders');
+    document.getElementById('ordersTable').innerHTML = table(rows, [
+      ['单号', o => esc(o.order_no || o.id)],
+      ['品类', o => esc(o.category_name)],
+      ['重量', o => o.weight_kg.toLocaleString() + ' kg'],
+      ['地址', o => esc(o.address)],
+      ['车辆/ETA', o => (o.vehicle_plate || '—') + ' / ' + (o.eta_minutes ? o.eta_minutes + 'min' : '—')],
+      ['状态', o => badge(o.status, o.status === 'DISPATCHED' ? 'b-green' :
+         o.status === 'REJECTED' || o.status === 'CANCELLED' ? 'b-red' : 'b-amber')],
+      ['创建时间', o => esc(o.created_at)],
+    ]);
+  } catch (e) {
+    document.getElementById('ordersTable').innerHTML =
+      `<div class="empty">${esc(errText(e))}</div>`;
+  }
+}
+async function loadTickets() {
+  try {
+    const rows = await api('/api/tickets');
+    document.getElementById('ticketsTable').innerHTML = table(rows, [
+      ['单号', t => esc(t.id)],
+      ['问题', t => esc(t.issue)],
+      ['级别', t => badge(t.level, t.level === '紧急' ? 'b-red' :
+         t.level === '复杂' ? 'b-amber' : 'b-gray')],
+      ['状态', t => badge(t.status, t.status === 'CLOSED' ? 'b-green' : 'b-amber')],
+      ['升级', t => t.escalated ? badge('已升级', 'b-red') : '—'],
+      ['补偿', t => t.compensation_amount ? '¥' + t.compensation_amount.toFixed(2) : '—'],
+      ['满意度', t => t.satisfaction ? t.satisfaction + '★' : '—'],
+    ]);
+  } catch (e) {
+    document.getElementById('ticketsTable').innerHTML =
+      `<div class="empty">${esc(errText(e))}</div>`;
+  }
+}
+async function loadRisk() {
+  try {
+    const rows = await api('/api/risk-events');
+    document.getElementById('riskTable').innerHTML = table(rows, [
+      ['时间', e => esc(e.created_at)],
+      ['级别', e => badge(e.level, e.level === 'HIGH' ? 'b-red' : 'b-amber')],
+      ['规则', e => esc(e.rule)],
+      ['动作', e => badge(e.action, e.action === 'REJECTED' ? 'b-red' : 'b-gray')],
+      ['设备指纹', e => esc(e.device_fingerprint)],
+      ['用户', e => esc(e.user_id)],
+      ['原文', e => esc(e.text)],
+    ]);
+  } catch (e) {
+    document.getElementById('riskTable').innerHTML =
+      `<div class="empty">${esc(errText(e))}</div>`;
+  }
+}
+
+/* ---------- 回收机 IoT ---------- */
+async function loadMachines() {
+  try {
+    const list = await api('/api/machines');
+    document.getElementById('machineList').innerHTML = list.map(m => `
+      <div class="m-card">
+        <h4>${esc(m.machine_id)} ${badge(m.status, m.status === 'ONLINE' ? 'b-green' : 'b-amber')}</h4>
+        <p>${esc(m.location)}</p>
+        <button class="btn small" ${m.status !== 'ONLINE' ? 'disabled' : ''}
+          onclick="machineScan('${esc(m.machine_id)}')">扫码开投</button>
+      </div>`).join('');
+  } catch (e) {
+    document.getElementById('machineList').innerHTML =
+      `<div class="empty">${esc(errText(e))}</div>`;
+  }
+}
+
+async function machineScan(id) {
+  const r = await api('/api/machine/scan', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine_id: id, user_id: USER }) });
+  document.getElementById('sessionPanel').style.display = 'block';
+  if (r.ok) {
+    currentSession = r.session.id;
+    document.getElementById('sessionId').textContent = r.session.id;
+    log('扫码成功 → ' + r.session.id);
+    log(r.reply);
+  } else {
+    log('⚠️ ' + r.reply);
+  }
+}
+async function machineDeposit() {
+  if (!currentSession) return log('请先扫码开启会话');
+  const cat = document.getElementById('catSelect').value;
+  const w = parseFloat(document.getElementById('weightInput').value) || 0;
+  const r = await api('/api/machine/deposit', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: currentSession, category: cat, weight_kg: w }) });
+  if (r.ok) { currentSession = r.session.id; log(r.reply); }
+  else log('⚠️ ' + r.reply);
+}
+async function machineSettle() {
+  if (!currentSession) return log('请先扫码开启会话');
+  const r = await api('/api/machine/settle', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: currentSession }) });
+  if (r.ok) { currentSession = null; log(r.reply); }
+  else log('⚠️ ' + r.reply);
+}
+function log(text) {
+  const el = document.getElementById('machineLog');
+  el.textContent = (el.textContent ? el.textContent + '\n' : '') + text;
+  el.scrollTop = el.scrollHeight;
+}
+</script>
+</body>
+</html>
